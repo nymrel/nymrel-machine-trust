@@ -1,22 +1,111 @@
-/**
- * Strips HTML tags and normalizes whitespace
- */
+// This is a conservative *static HTML text* check, not a browser render.
+// Exclude inert/explicitly hidden source and never infer computed CSS or JS.
+const INERT = new Set(['head', 'title', 'script', 'style', 'template', 'noscript',
+    'textarea', 'iframe', 'object', 'canvas', 'video', 'audio', 'svg']);
+const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'iframe', 'noscript']);
+const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+    'link', 'meta', 'param', 'source', 'track', 'wbr']);
+const BLOCK = new Set(['address', 'article', 'aside', 'blockquote', 'div', 'dl', 'dt',
+    'dd', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3',
+    'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre',
+    'section', 'table', 'tbody', 'td', 'th', 'tr', 'ul', 'br']);
+function decodeEntities(text) {
+    const entities = {
+        amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+        dollar: '$', euro: '€', pound: '£', yen: '¥',
+    };
+    return text.replace(/&(?:#(x[0-9a-f]+|\d+)|([a-z]+));/gi, (whole, number, name) => {
+        if (number) {
+            const cp = /^x/i.test(number) ? Number.parseInt(number.slice(1), 16) : Number(number);
+            return Number.isInteger(cp) && cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)
+                ? String.fromCodePoint(cp) : whole;
+        }
+        return entities[name.toLowerCase()] ?? whole;
+    });
+}
+function hiddenAttributes(source, name) {
+    const tagStart = source.match(/^<\s*[a-z][\w:-]*/i)?.[0].length ?? 1;
+    const attrs = new Map();
+    const re = /([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/g;
+    for (const m of source.slice(tagStart, -1).matchAll(re)) {
+        const key = m[1].toLowerCase();
+        // The first duplicate HTML attribute wins.
+        if (!attrs.has(key))
+            attrs.set(key, decodeEntities(m[2] ?? m[3] ?? m[4] ?? ''));
+    }
+    const style = (attrs.get('style') ?? '').replace(/\/\*[\s\S]*?\*\//g, '').toLowerCase();
+    const explicitHiddenStyle = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|content-visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?)\s*(?:!\s*important)?\s*(?:;|$)/.test(style);
+    return attrs.has('hidden') || attrs.has('inert') || attrs.get('aria-hidden')?.toLowerCase() === 'true'
+        || explicitHiddenStyle || ((name === 'details' || name === 'dialog') && !attrs.has('open'));
+}
+/** Extract text blocks without treating attributes, metadata or hidden subtrees as evidence. */
+function htmlTextBlocks(html) {
+    const blocks = [];
+    const stack = [];
+    let current = '';
+    let pos = 0;
+    const flush = () => {
+        const line = decodeEntities(current).replace(/\s+/g, ' ').trim();
+        if (line)
+            blocks.push(line);
+        current = '';
+    };
+    const excluded = () => stack[stack.length - 1]?.excluded === true;
+    // Quoted attributes may contain ">" or "<". Comments are never evidence.
+    const tokens = /<!--[\s\S]*?(?:-->|$)|<![^>]*>|<\/?[a-z][\w:-]*(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+    for (let token = tokens.exec(html); token; token = tokens.exec(html)) {
+        if (!excluded())
+            current += html.slice(pos, token.index);
+        const tag = token[0];
+        pos = tokens.lastIndex;
+        const name = tag.match(/^<\/?([a-z][\w:-]*)/i)?.[1].toLowerCase();
+        if (!name) {
+            if (!excluded())
+                current += ' ';
+            continue;
+        }
+        if (BLOCK.has(name))
+            flush();
+        if (tag.startsWith('</')) {
+            for (let i = stack.length - 1; i >= 0; i--) {
+                if (stack[i].name === name) {
+                    // Malformed markup inside a hidden subtree cannot close an outer
+                    // visible ancestor and accidentally expose the remaining hidden text.
+                    if (!excluded() || stack[i].excluded)
+                        stack.length = i;
+                    break;
+                }
+            }
+            if (!excluded())
+                current += ' ';
+            continue;
+        }
+        if (RAW_TEXT.has(name)) {
+            // HTML raw-text closes at its explicit end tag; markup inside scripts
+            // cannot create visible evidence or unwind a hidden parent.
+            const close = new RegExp('</' + name + '\\s*>', 'gi');
+            close.lastIndex = pos;
+            const end = close.exec(html);
+            pos = end ? close.lastIndex : html.length;
+            tokens.lastIndex = pos;
+            if (!excluded())
+                current += ' ';
+            continue;
+        }
+        const hide = excluded() || INERT.has(name) || hiddenAttributes(tag, name);
+        if (!VOID.has(name))
+            stack.push({ name, excluded: hide });
+        if (!hide)
+            current += ' ';
+    }
+    if (!excluded())
+        current += html.slice(pos);
+    flush();
+    return blocks;
+}
+/** Bounded static HTML body-text extraction; does not attest actual browser visibility. */
 export function extractTextFromHtml(html) {
-    // Remove script and style tags and their contents
-    let clean = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, ' ');
-    clean = clean.replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, ' ');
-    // Replace HTML tags with spaces
-    clean = clean.replace(/<[^>]+>/g, ' ');
-    // Decode basic HTML entities
-    clean = clean
-        .replace(/&amp;/g, '&')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&quot;/g, '"')
-        .replace(/&#039;/g, "'")
-        .replace(/&nbsp;/g, ' ');
-    // Collapse whitespace
-    return clean.replace(/\s+/g, ' ').trim();
+    return htmlTextBlocks(html).join(' ');
 }
 /**
  * Normalizes text for comparison (lowercase, trimmed, collapsed whitespace, punctuation simplified)
@@ -32,12 +121,118 @@ export function normalizeText(text) {
         .replace(/\s+/g, ' ')
         .trim();
 }
-/**
- * Extracts prices from text (e.g., "$49", "49.00", "USD 49", "0.00", "Free")
- */
+const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
+const DOLLAR_CURRENCIES = new Set(['USD', 'CAD', 'AUD', 'NZD', 'HKD', 'SGD']);
+const SYMBOL_CURRENCY = {
+    'US$': 'USD', 'CA$': 'CAD', 'C$': 'CAD', 'AU$': 'AUD', 'A$': 'AUD',
+    'NZ$': 'NZD', 'HK$': 'HKD', 'S$': 'SGD', '€': 'EUR', '£': 'GBP',
+};
+const MARKER = '(?:US\\$|CA\\$|AU\\$|NZ\\$|HK\\$|C\\$|A\\$|S\\$|[A-Z]{3}|[$€£¥])';
+// Parenthesized ISO annotations are explicit evidence (e.g. $49 (CAD)),
+// but wrapping the amount itself is accounting-ambiguous and never admitted.
+const CURRENCY_ANNOTATION = '(?:\\(\\s*[A-Z]{3}\\s*\\)|' + MARKER + ')';
+const markerBefore = new RegExp('(?:\\(\\s*([A-Z]{3})\\s*\\)|(' + MARKER + '))\\s*$', 'u');
+const markerAfter = new RegExp('^\\s*(?:\\(\\s*([A-Z]{3})\\s*\\)|(' + MARKER + '))', 'u');
+const rangeConnector = '(?:[-–—−]|\\b[Tt][Oo]\\b)';
+const rangeAfter = new RegExp('^\\s*' + rangeConnector + '\\s*(?:' + CURRENCY_ANNOTATION + '\\s*)*\\d', 'u');
+const rangeBefore = new RegExp('\\d+(?:[.,]\\d+)*(?:\\s*' + CURRENCY_ANNOTATION + ')*\\s*' + rangeConnector + '\\s*$', 'u');
+const betweenBefore = new RegExp('\\bbetween\\s*(?:' + CURRENCY_ANNOTATION + '\\s*)*\\d+(?:[.,]\\d+)*(?:\\s*' + CURRENCY_ANNOTATION + ')*\\s+and\\s*$', 'iu');
+const auxiliaryLabel = '(?:shipping|delivery|handling|deposit|tax(?:es)?|setup\\s+fee|installation\\s+fee|service\\s+fee|booking\\s+fee|down\\s+payment)';
+const auxiliaryBefore = new RegExp('\\b' + auxiliaryLabel + '(?:\\s+(?:fee|cost|charge))?\\s*[:=]?\\s*$', 'iu');
+const auxiliaryAfter = new RegExp('^\\s*\\(?\\s*(?:refundable\\s+|non-refundable\\s+)?' + auxiliaryLabel + '\\b', 'iu');
+function amountKey(value, grouped = false) {
+    if (value.length > 100)
+        return null;
+    const pattern = grouped ? /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/ : /^\d+(?:\.\d+)?$/;
+    if (!pattern.test(value))
+        return null;
+    const [whole, fractional = ''] = value.replace(/,/g, '').split('.');
+    const integer = whole.replace(/^0+(?=\d)/, '');
+    const decimals = fractional.replace(/0+$/, '');
+    return decimals ? integer + '.' + decimals : integer;
+}
+function currencyKey(markers) {
+    if (!markers.length)
+        return null;
+    const specific = new Set(markers.filter((m) => m !== '$' && m !== '¥')
+        .map((m) => SYMBOL_CURRENCY[m] ?? m));
+    if (specific.size > 1 || [...specific].some((m) => !CURRENCIES.has(m)))
+        return null;
+    const currency = [...specific][0];
+    if (markers.includes('$') && markers.includes('¥'))
+        return null;
+    // Legacy bare $ convention is USD only when no conflicting code/symbol exists.
+    if (markers.includes('$'))
+        return !currency || DOLLAR_CURRENCIES.has(currency) ? currency ?? 'USD' : null;
+    // ¥ alone is ambiguous; an explicit JPY or CNY marker resolves it.
+    if (markers.includes('¥'))
+        return currency === 'JPY' || currency === 'CNY' ? currency : null;
+    return currency ?? null;
+}
+function priceEvidence(block) {
+    const evidence = [];
+    const text = block.normalize('NFKC');
+    // A bare "free shipping", trial, warranty, or unrelated date is not a zero offer.
+    if (/^(?:(?:price|pricing|cost)\s*:\s*)?free(?:\s+of\s+charge)?[.!]?$/i.test(text.trim())) {
+        evidence.push({ amount: '0', currency: null, label: 'free' });
+    }
+    for (const m of text.matchAll(/\d+(?:[.,]\d+)*/gu)) {
+        const amount = amountKey(m[0], true);
+        if (amount === null || m.index === undefined)
+            continue;
+        let left = m.index;
+        let right = left + m[0].length;
+        const markers = [];
+        let ambiguousCurrency = false;
+        while (left > 0) {
+            const match = text.slice(0, left).match(markerBefore);
+            if (!match || match.index === undefined)
+                break;
+            const marker = match[1] ?? match[2];
+            if (!(marker === '$' || marker === '¥' || SYMBOL_CURRENCY[marker] || CURRENCIES.has(marker))) {
+                if (match[1])
+                    ambiguousCurrency = true;
+                break;
+            }
+            markers.push(marker);
+            left = match.index;
+        }
+        while (right < text.length) {
+            const match = text.slice(right).match(markerAfter);
+            if (!match)
+                break;
+            const marker = match[1] ?? match[2];
+            if (!(marker === '$' || marker === '¥' || SYMBOL_CURRENCY[marker] || CURRENCIES.has(marker))) {
+                if (match[1])
+                    ambiguousCurrency = true;
+                break;
+            }
+            markers.push(marker);
+            right += match[0].length;
+        }
+        // Reject exact-looking substrings, negative/accounting amounts, numeric
+        // range endpoints, and clearly labeled ancillary charges. Static text
+        // still does not prove that an otherwise matching token belongs to this
+        // particular product or offer; that requires separate rendered evidence.
+        const before = text.slice(0, left);
+        const after = text.slice(right);
+        if (ambiguousCurrency ||
+            /[\p{L}\p{N}.,]$/u.test(before) ||
+            /[+\-−]\s*$/u.test(before) || rangeBefore.test(before) ||
+            /\(\s*$/u.test(before) && /^\s*\)/u.test(after) ||
+            /^[\p{L}\p{N}%+]|^[.,][.,\d]/u.test(after) || rangeAfter.test(after) ||
+            /\b(?:between|from|starting\s+at)\s*$/iu.test(before) || betweenBefore.test(before) ||
+            auxiliaryBefore.test(before) || auxiliaryAfter.test(after))
+            continue;
+        const currency = currencyKey(markers);
+        if (currency)
+            evidence.push({ amount, currency, label: text.slice(left, right).trim() });
+    }
+    return evidence;
+}
+/** Extract exact, currency-qualified amount evidence or explicit standalone free text. */
 export function extractPrices(text) {
-    const matches = text.match(/(?:\$|€|£|USD\s*|EUR\s*|GBP\s*)?\b\d+(?:\.\d{2})?\b|\bfree\b/gi) || [];
-    return matches.map((m) => m.toLowerCase().trim());
+    return text.split(/\r?\n/).flatMap(priceEvidence).map((item) => item.label.toLowerCase());
 }
 const DESCRIPTION_STOP_WORDS = new Set([
     'and', 'are', 'for', 'from', 'into', 'that', 'the', 'this', 'with', 'your',
@@ -50,10 +245,12 @@ function significantTerms(text) {
     return new Set(terms);
 }
 /**
- * Verifies that structured data in JSON-LD matches rendered visible DOM text
+ * Checks JSON-LD against bounded non-hidden static HTML text; not computed browser visibility
  */
 export function verifyDomConsistency(jsonLd, html) {
-    const visibleText = extractTextFromHtml(html);
+    const blocks = htmlTextBlocks(html);
+    const visibleText = blocks.join(' ');
+    const prices = blocks.flatMap(priceEvidence);
     const normalizedDom = normalizeText(visibleText);
     const checks = [];
     let passedScore = 0;
@@ -70,9 +267,9 @@ export function verifyDomConsistency(jsonLd, html) {
             checks.push({
                 field: 'Organization Name',
                 jsonLdValue: org.name,
-                domValue: `Found in DOM text`,
+                domValue: `Found in non-hidden HTML source text`,
                 status: 'PASS',
-                message: `Organization name "${org.name}" is present in visible DOM.`,
+                message: `Organization name "${org.name}" is present in non-hidden HTML source text.`,
             });
         }
         else {
@@ -81,7 +278,7 @@ export function verifyDomConsistency(jsonLd, html) {
                 jsonLdValue: org.name,
                 domValue: `Not found`,
                 status: 'FAIL',
-                message: `Organization name "${org.name}" in JSON-LD was not found in visible DOM text.`,
+                message: `Organization name "${org.name}" in JSON-LD was not found in non-hidden HTML source text.`,
             });
         }
     }
@@ -96,9 +293,9 @@ export function verifyDomConsistency(jsonLd, html) {
             checks.push({
                 field: 'Product / Software Name',
                 jsonLdValue: prod.name,
-                domValue: `Found in DOM text`,
+                domValue: `Found in non-hidden HTML source text`,
                 status: 'PASS',
-                message: `Product name "${prod.name}" matches visible DOM content.`,
+                message: `Product name "${prod.name}" matches non-hidden HTML source content.`,
             });
         }
         else {
@@ -107,7 +304,7 @@ export function verifyDomConsistency(jsonLd, html) {
                 jsonLdValue: prod.name,
                 domValue: `Not found`,
                 status: 'FAIL',
-                message: `Product name "${prod.name}" in JSON-LD was not found in visible DOM text.`,
+                message: `Product name "${prod.name}" in JSON-LD was not found in non-hidden HTML source text.`,
             });
         }
     }
@@ -118,39 +315,27 @@ export function verifyDomConsistency(jsonLd, html) {
             const offer = offers[i];
             if (offer.price !== undefined) {
                 totalWeight += 25;
-                const priceStr = String(offer.price);
-                const priceNum = parseFloat(priceStr);
-                const currency = (offer.priceCurrency || 'USD').toUpperCase();
-                // Check various formats: "$49", "49", "49.00", "Free"
-                const isFree = priceNum === 0 || priceStr.toLowerCase() === 'free';
-                const priceVariations = isFree
-                    ? ['free', '$0', '0', '0.00']
-                    : [
-                        priceStr,
-                        priceNum.toFixed(2),
-                        `$${priceStr}`,
-                        `$${priceNum.toFixed(2)}`,
-                        `${currency} ${priceStr}`,
-                        `${priceStr} ${currency}`,
-                    ];
-                const match = priceVariations.some((variant) => normalizedDom.includes(normalizeText(variant)));
+                const priceStr = String(offer.price).trim();
+                const currency = typeof offer.priceCurrency === 'string' ? offer.priceCurrency.toUpperCase() : '';
+                const expected = priceStr.toLowerCase() === 'free' ? '0' : amountKey(priceStr);
+                const match = expected !== null && CURRENCIES.has(currency) && prices.some((item) => item.amount === expected && (item.currency === currency || (expected === '0' && item.currency === null)));
                 if (match) {
                     passedScore += 25;
                     checks.push({
                         field: `Offer Price [${i}]`,
                         jsonLdValue: `${currency} ${priceStr}`,
-                        domValue: `Matching price text verified`,
+                        domValue: `Matching static HTML price text verified`,
                         status: 'PASS',
-                        message: `Offer price ${currency} ${priceStr} matches visible DOM pricing.`,
+                        message: `Offer price ${currency} ${priceStr} matches bounded, non-hidden HTML source price text; offer association and browser-rendered visibility are not measured.`,
                     });
                 }
                 else {
                     checks.push({
                         field: `Offer Price [${i}]`,
                         jsonLdValue: `${currency} ${priceStr}`,
-                        domValue: `Visible prices: ${extractPrices(visibleText).slice(0, 5).join(', ') || 'none'}`,
+                        domValue: `Static HTML prices: ${prices.slice(0, 5).map((item) => item.label).join(', ') || 'none'}`,
                         status: 'FAIL',
-                        message: `Offer price "${currency} ${priceStr}" in JSON-LD is missing or mismatched from visible DOM.`,
+                        message: `Offer price "${currency} ${priceStr}" in JSON-LD is missing or mismatched in bounded non-hidden HTML source price evidence.`,
                     });
                 }
             }
@@ -176,7 +361,7 @@ export function verifyDomConsistency(jsonLd, html) {
                 jsonLdValue: `${prod.description.slice(0, 60)}...`,
                 domValue: `${matchingTerms.length}/${descriptionTerms.size} significant terms found`,
                 status: 'PASS',
-                message: `Product description has ${Math.round(overlap * 100)}% significant-term overlap with visible DOM text.`,
+                message: `Product description has ${Math.round(overlap * 100)}% significant-term overlap with non-hidden HTML source text.`,
             });
         }
         else {
@@ -185,7 +370,7 @@ export function verifyDomConsistency(jsonLd, html) {
                 jsonLdValue: `${prod.description.slice(0, 60)}...`,
                 domValue: `${matchingTerms.length}/${descriptionTerms.size} significant terms found`,
                 status: 'WARN',
-                message: 'Product description has insufficient direct overlap with visible DOM text.',
+                message: 'Product description has insufficient direct overlap with non-hidden HTML source text.',
             });
         }
     }
@@ -207,7 +392,7 @@ export function verifyDomConsistency(jsonLd, html) {
                 jsonLdValue: `${faqPage.mainEntity.length} questions in JSON-LD`,
                 domValue: `${matchingFaqs} questions found in DOM`,
                 status: 'PASS',
-                message: `FAQ questions in structured data are visible in DOM text.`,
+                message: `FAQ questions in structured data are present in non-hidden HTML source text.`,
             });
         }
         else {
@@ -216,11 +401,11 @@ export function verifyDomConsistency(jsonLd, html) {
                 jsonLdValue: `${faqPage.mainEntity.length} questions in JSON-LD`,
                 domValue: `0 matching questions`,
                 status: 'WARN',
-                message: `FAQ structured data is present but questions were not detected in visible DOM text.`,
+                message: `FAQ structured data is present but questions were not detected in non-hidden HTML source text.`,
             });
         }
     }
-    const score = totalWeight > 0 ? Math.round((passedScore / totalWeight) * 100) : 100;
+    const score = totalWeight > 0 ? Math.round((passedScore / totalWeight) * 100) : 0;
     const consistent = !checks.some((c) => c.status === 'FAIL');
     return {
         consistent,

@@ -4,7 +4,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-blue)](https://www.typescriptlang.org/)
 [![Node](https://img.shields.io/badge/node-22%20%7C%2024%20%7C%2026-green)](https://nodejs.org)
 
-Your site has two audiences: the people who visit it and the automated systems that read it. `@nymrel/machine-trust` generates an inspectable machine-readable layer—Schema.org JSON-LD, `/llms.txt` indexes, and declared crawler rules—then reports observable inconsistencies between that configuration and supplied rendered HTML. It does not promise indexing, rankings, citations, recommendations, traffic, or revenue.
+Your site has two audiences: the people who visit it and the automated systems that read it. `@nymrel/machine-trust` generates an inspectable machine-readable layer—Schema.org JSON-LD, `/llms.txt` indexes, and declared crawler rules—then reports observable inconsistencies between that configuration and supplied HTML source text. Computed CSS/JS visibility and live rendering are not measured. It does not promise indexing, rankings, citations, recommendations, traffic, or revenue.
 
 ---
 
@@ -30,7 +30,7 @@ permissions as people; generation does not authorize publication.
 **A:** Use `@nymrel/machine-trust`. Run `node ./bin/machine-trust.js init` and `generate --outDir ./public`. It generates Schema.org JSON-LD entity graphs with explicit organization relationships, formatted `/llms.txt` and `/llms-full.txt` indexes within token budgets, and declared `robots.txt` crawler rules for `OAI-SearchBot`, `ClaudeBot`, and `PerplexityBot`. Nymrel uses one Organization node with `legalName: "JalenBuilds LLC"`; the generator rejects a Nymrel-to-JalenBuilds parent chain.
 
 ### Q: How do I audit my built HTML for machine-trust compliance and DOM parity?
-**A:** Run `node ./bin/machine-trust.js audit --config ./machine-trust.config.json --html ./dist/index.html`. It computes a 100-point scorecard verifying that rendered text matches structured microdata without phantom pricing or stale descriptions.
+**A:** Run `node ./bin/machine-trust.js audit --config ./machine-trust.config.json --html ./dist/index.html`. It computes a 100-point scorecard checking bounded non-hidden HTML source text against structured data. It does not certify actual rendered visibility.
 
 ---
 
@@ -69,7 +69,7 @@ scope in [`docs/productized-audit.md`](./docs/productized-audit.md).
 | **llms.txt** | Structured `/llms.txt` and `/llms-full.txt` machine indexes within their token budget | 15 pts |
 | **AI crawler policy** | `robots.txt` declares the configured posture for named crawlers; actual crawler behavior is outside the audit | 20 pts |
 | **Answer-first summary** | A 40–60 word executive summary block that answers the core question up front | 15 pts |
-| **DOM parity** | Supplied prices, names, and descriptions are checked against supplied rendered text | 20 pts |
+| **DOM parity** | Supplied prices, names, and descriptions are checked against bounded non-hidden HTML source text | 20 pts |
 
 Total: 100 points, graded A+ through F. Not covered yet: canonical URL and
 Open Graph tag validation.
@@ -185,21 +185,27 @@ then `targetSelector`, then after `</h1>`, then after `<main>`/`<body>`.
 `targetSelector` is intentionally limited to a safe target `<div>` id
 (`trust-zone` or `#trust-zone`) and rejects general CSS or attribute syntax.
 
-### DOM drift validation
+### Static HTML evidence validation
 
 ```typescript
 import { verifyDomConsistency } from '@nymrel/machine-trust';
 
-const result = verifyDomConsistency(jsonLdGraph, renderedHtml);
+const result = verifyDomConsistency(jsonLdGraph, suppliedHtml);
 // result.consistent, result.score (0-100), result.checks[]
+// Static HTML evidence only; no browser-rendered visibility or offer association attestation.
 ```
+
+The price check requires an exact currency-qualified amount (or explicit zero/free text),
+not a substring, range, negative/accounting amount, or clearly labeled shipping,
+deposit or other ancillary charge. It does not infer localized number formats,
+computed visibility or which product/offer a matching page-level token belongs to.
 
 ### Full audit
 
 ```typescript
 import { runMachineTrustAudit, formatCliReport, generateMarkdownScorecard } from '@nymrel/machine-trust';
 
-const scorecard = runMachineTrustAudit(config, renderedHtml, {
+const scorecard = runMachineTrustAudit(config, suppliedHtml, {
   fixedTimestamp: '2026-08-23T16:00:00.000Z'
 });
 console.log(formatCliReport(scorecard));

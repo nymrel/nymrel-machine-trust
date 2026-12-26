@@ -260,36 +260,46 @@ export function runMachineTrustAudit(
   // 5. DOM Consistency Check
   if (sampleHtml && jsonLd) {
     const domResult = verifyDomConsistency(jsonLd, sampleHtml);
-    if (domResult.consistent) {
+    if (!domResult.consistent) {
       checks.push({
         id: 'DOM_STRUCTURED_DATA_PARITY',
         category: 'DOM_CONSISTENCY',
-        title: 'Structured Data vs Rendered DOM Parity',
-        status: 'PASS',
+        title: 'Structured Data vs Static HTML Text Evidence',
+        status: 'FAIL',
         score: domResult.score,
         weight: 20,
-        message: 'JSON-LD fields match visible DOM content without drift.',
+        message: 'Discrepancies detected between JSON-LD and bounded non-hidden HTML source text; rendered visibility not measured; offer-price association not established.',
+      });
+    } else if (!domResult.checks.length || domResult.checks.some((c) => c.status === 'WARN')) {
+      checks.push({
+        id: 'DOM_STRUCTURED_DATA_PARITY',
+        category: 'DOM_CONSISTENCY',
+        title: 'Structured Data vs Static HTML Text Evidence',
+        status: 'WARN',
+        score: domResult.score,
+        weight: 20,
+        message: 'Static HTML evidence is incomplete; rendered visibility not measured; offer-price association not established.',
       });
     } else {
       checks.push({
         id: 'DOM_STRUCTURED_DATA_PARITY',
         category: 'DOM_CONSISTENCY',
-        title: 'Structured Data vs Rendered DOM Parity',
-        status: 'FAIL',
+        title: 'Structured Data vs Static HTML Text Evidence',
+        status: 'PASS',
         score: domResult.score,
         weight: 20,
-        message: 'Discrepancies detected between JSON-LD structured data and visible DOM text.',
+        message: 'Checked JSON-LD fields match bounded non-hidden HTML source text; rendered visibility not measured; offer-price association not established.',
       });
     }
   } else {
     checks.push({
       id: 'DOM_STRUCTURED_DATA_PARITY',
       category: 'DOM_CONSISTENCY',
-      title: 'Structured Data vs Rendered DOM Parity',
+      title: 'Structured Data vs Static HTML Text Evidence',
       status: 'WARN',
       score: 60,
       weight: 20,
-      message: 'Not measured: no sample HTML was supplied, so rendered-copy parity could not be checked.',
+      message: 'Not measured: no sample HTML was supplied, so static-copy evidence could not be checked; rendered visibility not measured; offer-price association not established.',
     });
   }
 
@@ -373,7 +383,7 @@ export function generateMarkdownScorecard(scorecard: MachineTrustAuditScorecard)
   lines.push(`2. **Machine Index Artifacts:** Generated \`/llms.txt\` and \`/llms-full.txt\` files are checked against the configured token budget.`);
   lines.push(`3. **Declared Crawler Policy:** Generated \`robots.txt\` rules are inspected; crawler behavior and indexing are outside this audit.`);
   lines.push(`4. **Answer-First Length:** Supplied summaries are checked against the configured word-count range.`);
-  lines.push(`5. **Supplied DOM Parity:** Structured data is compared with supplied rendered HTML; no result is claimed when HTML is absent.`);
+  lines.push(`5. **Static HTML Text Evidence:** Structured data is compared with bounded, non-hidden source text when HTML is supplied. Computed browser visibility, live rendering, and price-to-offer association are not measured.`);
   lines.push('');
 
   return lines.join('\n').trim() + '\n';
