@@ -55,11 +55,11 @@
     {
       "id": "DOM_STRUCTURED_DATA_PARITY",
       "category": "DOM_CONSISTENCY",
-      "title": "Structured Data vs Rendered DOM Parity",
+      "title": "Structured Data vs Static HTML Text Evidence",
       "status": "PASS",
       "score": 100,
       "weight": 20,
-      "message": "JSON-LD fields match visible DOM content without drift."
+      "message": "Checked JSON-LD fields match bounded non-hidden HTML source text; rendered visibility not measured; offer-price association not established."
     }
   ]
 }

@@ -12,13 +12,13 @@
     "index.html": "7859520fad464eaf9eb6aedc646cbf3a6667a4286fdd152929862de581d67799"
   },
   "outputs_sha256": {
-    "MACHINE_TRUST_SCORECARD.md": "de1f2e301480e419310c0ab0daa9a81b8f3f6c2e096eb389c291f44d61dcb018",
+    "MACHINE_TRUST_SCORECARD.md": "ea2c26a3a13cf2a873ab97485a82242e6a58bddf5e26a4074117473ab50cfd0c",
     "answer-first-snippet.html": "9f900650a2c5df45e2840fa9bb5a6ba9e2db4540e0ac5a2096def6b52df20ab8",
     "jsonld.json": "b705e2000c0d3ca68e844c17572a4c55264e606a34a34aa0523752e459159d35",
     "llms-full.txt": "57005846180e82bddfec5403b1a501e5fd8a57e7411f372721c51dd594ee1d1b",
     "llms.txt": "c8fabc6d9a04582b860d5548dad9f4f6ac7fe4010ac9bc2a8d0ee588f68c59ef",
     "robots.txt": "5285615222bcc5aac35e135ac4041a47bb740df39d7ac8df6ae6af7ead440032",
-    "scorecard.json": "3cee0e4ca5cc8dcd8baadc2d58d5650da34fdeba2598af0b0f11f1b3d49cbf7d"
+    "scorecard.json": "07c6283fee0be58b847b706d2cabd36146371359c6607bc16ae639910a5d6b22"
   },
   "seeded_nonfatal_warning": {
     "id": "ANSWER_FIRST_WORD_COUNT",

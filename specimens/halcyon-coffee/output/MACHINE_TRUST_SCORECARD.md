@@ -22,7 +22,7 @@
 | **LLMS_TXT** | LLMs.txt Token Budget & Sectioning | PASS | 100/100 | Structured /llms.txt within budget (61/1000 estimated tokens). |
 | **ROBOTS_TXT** | Declared AI Search Crawler Policy | PASS | 100/100 | Generated rules declare access for OAI-SearchBot, PerplexityBot, and ClaudeBot; actual crawling and indexing are not measured. |
 | **ANSWER_FIRST** | Answer-First 40-60 Word Length | WARN | 60/100 | Answer-first text is too brief (19 words). Recommended range: 40-60 words for optimal AI crawler retrieval. |
-| **DOM_CONSISTENCY** | Structured Data vs Rendered DOM Parity | PASS | 100/100 | JSON-LD fields match visible DOM content without drift. |
+| **DOM_CONSISTENCY** | Structured Data vs Static HTML Text Evidence | PASS | 100/100 | Checked JSON-LD fields match bounded non-hidden HTML source text; rendered visibility not measured; offer-price association not established. |
 
 ## Dual-Audience Compliance Doctrine
 
@@ -30,4 +30,4 @@
 2. **Machine Index Artifacts:** Generated `/llms.txt` and `/llms-full.txt` files are checked against the configured token budget.
 3. **Declared Crawler Policy:** Generated `robots.txt` rules are inspected; crawler behavior and indexing are outside this audit.
 4. **Answer-First Length:** Supplied summaries are checked against the configured word-count range.
-5. **Supplied DOM Parity:** Structured data is compared with supplied rendered HTML; no result is claimed when HTML is absent.
+5. **Static HTML Text Evidence:** Structured data is compared with bounded, non-hidden source text when HTML is supplied. Computed browser visibility, live rendering, and price-to-offer association are not measured.

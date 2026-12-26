@@ -75,3 +75,21 @@ describe('Audit scorecard evidence boundaries', () => {
     assert.strictEqual(wordCount.title, 'Answer-First 5-7 Word Length');
   });
 });
+
+describe('Static HTML evidence scorecard does not launder warnings or claim a render', () => {
+  const entity={name:'Fixture Org',url:'https://fixture.invalid',description:'Fictional fixture.'};
+  const product={name:'Fixture Product',description:'Specialized mapping instrumentation workflow',offers:{price:49,priceCurrency:'USD'}};
+  const check=(html)=>runMachineTrustAudit({entity,product},html,{fixedTimestamp}).checks.find(c=>c.id==='DOM_STRUCTURED_DATA_PARITY');
+  test('wrong currency/amount becomes scorecard FAIL',()=>{
+    const dom=check('<main><p>Fixture Org</p><h1>Fixture Product</h1><p>EUR 149.00</p></main>');
+    assert.strictEqual(dom.status,'FAIL');assert.match(dom.message,/rendered visibility not measured/);
+  });
+  test('description WARN remains WARN in aggregate even with correct amount',()=>{
+    const dom=check('<main><p>Fixture Org</p><h1>Fixture Product</h1><p>USD 49.00</p><p>Unrelated weather and gardens.</p></main>');
+    assert.strictEqual(dom.status,'WARN');assert.ok(dom.score<100);assert.match(dom.message,/rendered visibility not measured/);
+  });
+  test('qualified price and matching copy pass bounded static evidence only',()=>{
+    const dom=check('<main><p>Fixture Org</p><h1>Fixture Product</h1><p>USD 49.00</p><p>Specialized mapping instrumentation workflow</p></main>');
+    assert.strictEqual(dom.status,'PASS');assert.strictEqual(dom.score,100);assert.match(dom.title,/Static HTML/);assert.match(dom.message,/rendered visibility not measured/);
+  });
+});
