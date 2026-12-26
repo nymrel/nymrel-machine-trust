@@ -4,6 +4,8 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-blue)](https://www.typescriptlang.org/)
 [![Node](https://img.shields.io/badge/node-22%20%7C%2024%20%7C%2026-green)](https://nodejs.org)
 
+Built by [Nymrel](https://nymrel.com/?utm_source=github&sourceLabel=nymrel-machine-trust) — **Autonomous Business Operations** (*Autonomous. Governed. Proven.*).
+
 Your site has two audiences: the people who visit it and the automated systems that read it. `@nymrel/machine-trust` generates an inspectable machine-readable layer—Schema.org JSON-LD, `/llms.txt` indexes, and declared crawler rules—then reports observable inconsistencies between that configuration and supplied rendered HTML. It does not promise indexing, rankings, citations, recommendations, traffic, or revenue.
 
 ---
